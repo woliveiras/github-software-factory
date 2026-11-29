@@ -70,7 +70,7 @@ def prepare(role, event, api, report=None):
     elif role in ("review", "qa"):
         pull = event["pull_request"]
         if (
-            not bot or pull["user"]["login"] != bot or event["sender"]["login"] != bot
+            not bot or pull["user"]["login"] != bot
             or not pull["head"].get("repo")
             or pull["head"]["repo"]["full_name"] != repository["full_name"]
             or pull["base"]["ref"] != default
@@ -78,6 +78,11 @@ def prepare(role, event, api, report=None):
             return None
         match = re.fullmatch(r"factory/issue-([1-9][0-9]*)", pull["head"]["ref"])
         if not match:
+            return None
+        actor = event["sender"]["login"]
+        if actor != bot and api.repo(f"collaborators/{actor}/permission")["permission"] not in (
+            "admin", "maintain", "write",
+        ):
             return None
         number = pull["number"]
         current = api.repo(f"pulls/{number}")

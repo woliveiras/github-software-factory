@@ -45,7 +45,7 @@ This writes local prompts, results, and a report. It uses synthetic task content
 | Variable | `FACTORY_BOT_LOGIN` | App actor, for example `example-factory[bot]` |
 | Variable | `FACTORY_ENABLED` | `true` to enable agent workflows |
 
-Each copy needs its own configuration, including app installation access, secrets, variables, labels, and branch rules. The conventional CI checks run while the agents are disabled. The App opens the draft PRs so that normal PR events can start CI, Review, and QA. Review and QA restrict model runs to issue branches opened or updated by the configured bot in the same repository.
+Each copy needs its own configuration, including app installation access, secrets, variables, labels, and branch rules. The conventional CI checks run while the agents are disabled. The App opens the draft PRs so that normal PR events can start CI, Review, and QA. Review and QA run on issue branches opened by the configured App in the same repository. The App or a maintainer with write access can trigger another run on that pull request.
 
 ## Follow one change through the factory
 
