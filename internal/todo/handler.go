@@ -37,7 +37,7 @@ func NewHandler() http.Handler {
 	s := &store{todos: make(map[uint64]Todo)}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
-		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+		writeJSON(w, http.StatusOK, map[string]string{"status": "error"})
 	})
 	mux.HandleFunc("POST /todos", s.create)
 	mux.HandleFunc("GET /todos", s.list)
