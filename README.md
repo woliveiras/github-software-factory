@@ -1,6 +1,6 @@
 # GitHub Software Factory
 
-A Go Todo API with five Codex roles that run through GitHub Actions. The demo starts with an issue asking for a completion filter. Issue to Code proposes the change, Review and QA return evidence on the pull request, and Documentation proposes a contract update after a maintainer merges. A separate smoke-test run exercises Incident Response.
+A Go Todo API with Codex roles that run through GitHub Actions. Issue to Code proposes a change, Review and QA return evidence on the pull request, and Documentation proposes a contract update after a maintainer merges. A separate smoke-test run exercises Incident Response. A maintainer can also opt a draft into one automatic repair attempt.
 
 ## Run the API and tests
 
@@ -22,7 +22,7 @@ go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.11
 
 The fixture suite applies a sample agent proposal, checks that the same QA test passes on the correct implementation and fails on a seeded regression, and tests feedback and incident deduplication with a fake GitHub adapter. The seeded failure is expected within the test suite.
 
-To run all five prompts against the real model locally, install and authenticate Codex CLI, then run the rehearsal with a new output directory.
+To replay the original five role prompts with Codex locally, install and authenticate Codex CLI, then run the rehearsal with a new output directory. The original completion filter is already in the current API, so its Issue to Code run may propose no changes.
 
 ```sh
 python3 factory/live_demo.py .factory/live-demo
@@ -49,10 +49,19 @@ Each copy needs its own configuration, including app installation access, secret
 
 ## Follow one change through the factory
 
-1. Create an issue using [the completed-filter brief](examples/completed-filter.md). Apply `agent-ready` with a maintainer account.
+1. Create an issue using [the list limit brief](examples/todo-limit.md). Apply `agent-ready` with a maintainer account.
 2. Open the **Issue to Code** run. A successful proposal opens a draft PR with a link to verification. Check that CI starts and that Review and QA post feedback for the proposed commit. If QA has additional tests, download the `qa-patch` artifact from **Review and QA** and inspect its check result.
 3. Review the implementation and evidence. When ready, mark the draft ready for review and merge it under your branch rules. Open the **Documentation** run. If the public contract changed and the existing reference lacks that change, expect a docs-only draft PR.
 4. In Actions, manually run **Laboratory smoke** on the default branch with **Simulate a 503** enabled. The fixture starts a loopback-only server and returns a controlled `503` for `GET /healthz`. The failed run hands a small, structured report to **Incident Response**. Check the issue it creates, then rerun **Incident Response** to check that it reuses the same issue.
+
+## Try automatic repair on a draft PR
+
+Create the `agent-repair` label. A maintainer with write access can apply it to an App-owned draft on a `factory/issue-*` branch before its next CI or review run. Use separate fresh drafts to exercise both triggers because each PR records one completed repair attempt.
+
+- **Failed CI.** On an opted-in draft, change the status returned by `GET /healthz` from `http.StatusOK` to `http.StatusCreated` in `internal/todo/handler.go`. After you push, the existing HTTP test should fail. Repair PR reads the failed Go check artifact and tries to restore the expected behavior.
+- **Review finding.** On a different opted-in draft, leave the health status code at `200` and change only its JSON body from `{"status":"ok"}` to `{"status":"error"}`. The existing health test checks the HTTP code. CI should pass, and a review finding about the changed response can trigger Repair PR.
+
+The workflow records the attempt on the draft. If the candidate passes the Go checks, the GitHub App adds a commit to the same branch and starts fresh CI, Review, and QA. Failed verification or a request for clarification leaves the branch ready for a maintainer to continue.
 
 ## Adapt the factory
 
