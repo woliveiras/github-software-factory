@@ -1,0 +1,29 @@
+name: Review and QA
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+permissions:
+  actions: read
+  contents: read
+  issues: write
+  pull-requests: read
+concurrency:
+  group: factory-pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  factory:
+    if: >-
+      vars.FACTORY_ENABLED == 'true' && vars.FACTORY_BOT_LOGIN != '' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.user.login == vars.FACTORY_BOT_LOGIN &&
+      github.actor == vars.FACTORY_BOT_LOGIN &&
+      startsWith(github.head_ref, 'factory/issue-')
+    strategy:
+      fail-fast: false
+      matrix:
+        role: [review, qa]
+    uses: ./.github/workflows/agent.yml
+    with:
+      role: ${{ matrix.role }}
+    secrets:
+      model-key: ${{ secrets.OPENAI_API_KEY }}

@@ -1,0 +1,21 @@
+name: Issue to Code
+on:
+  issues:
+    types: [labeled]
+permissions:
+  actions: read
+  contents: read
+  issues: write
+  pull-requests: read
+concurrency:
+  group: factory-issue-${{ github.event.issue.number }}
+  cancel-in-progress: false
+jobs:
+  factory:
+    if: vars.FACTORY_ENABLED == 'true' && github.event.label.name == 'agent-ready'
+    uses: ./.github/workflows/agent.yml
+    with:
+      role: issue
+    secrets:
+      model-key: ${{ secrets.OPENAI_API_KEY }}
+      app-key: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}

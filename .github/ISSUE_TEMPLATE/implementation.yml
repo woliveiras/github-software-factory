@@ -1,0 +1,16 @@
+name: Implementation request
+description: Describe a bounded change and how it can be verified.
+body:
+  - type: textarea
+    id: desired
+    attributes:
+      label: Desired behavior
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance criteria
+      description: Include inputs, expected outcomes, and behavior that should be preserved.
+    validations:
+      required: true

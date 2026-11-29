@@ -1,0 +1,198 @@
+name: Run a factory agent
+on:
+  workflow_call:
+    inputs:
+      role:
+        required: true
+        type: string
+    secrets:
+      model-key:
+        required: true
+      app-key:
+        required: false
+permissions: {}
+
+jobs:
+  agent:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      actions: read
+      contents: read
+      issues: read
+      pull-requests: read
+    outputs:
+      eligible: ${{ steps.prepare.outputs.eligible }}
+      source: ${{ steps.prepare.outputs.source }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+      - name: Download the laboratory failure report
+        if: inputs.role == 'incident'
+        uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
+        with:
+          name: smoke-report
+          path: ${{ runner.temp }}/smoke
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ github.token }}
+      - name: Prepare context
+        id: prepare
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FACTORY_ROLE: ${{ inputs.role }}
+          FACTORY_BOT_LOGIN: ${{ vars.FACTORY_BOT_LOGIN }}
+        run: |
+          python3 factory/workflow.py prepare "$FACTORY_ROLE" "$RUNNER_TEMP/factory" \
+            --report "$RUNNER_TEMP/smoke/smoke.json"
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        if: steps.prepare.outputs.eligible == 'true'
+        with:
+          ref: ${{ steps.prepare.outputs.agent_source }}
+          path: source
+          persist-credentials: false
+      - name: Run Codex
+        if: steps.prepare.outputs.eligible == 'true'
+        uses: openai/codex-action@306c6a196a99dcc6582530c396a19d2672d5e9ec # v1.14
+        with:
+          openai-api-key: ${{ secrets.model-key }}
+          codex-version: '0.171.0'
+          sandbox: read-only
+          codex-args: '["--ephemeral"]'
+          allow-bot-users: ${{ vars.FACTORY_BOT_LOGIN }}
+          working-directory: source
+          prompt-file: ${{ runner.temp }}/factory/prompt.md
+          output-schema-file: ${{ github.workspace }}/factory/schema.json
+          output-file: ${{ runner.temp }}/factory/result.json
+      - name: Save the agent result
+        if: steps.prepare.outputs.eligible == 'true'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: agent-${{ inputs.role }}
+          path: |
+            ${{ runner.temp }}/factory/context.json
+            ${{ runner.temp }}/factory/result.json
+          if-no-files-found: error
+          overwrite: true
+
+  verify:
+    if: needs.agent.outputs.eligible == 'true'
+    needs: agent
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    permissions:
+      contents: read
+    outputs:
+      checks: ${{ steps.verify.outcome }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ needs.agent.outputs.source }}
+          path: source
+          persist-credentials: false
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
+        with:
+          name: agent-${{ inputs.role }}
+          path: ${{ runner.temp }}/factory
+      - name: Validate and check proposal
+        id: verify
+        continue-on-error: ${{ inputs.role == 'qa' }}
+        env:
+          FACTORY_ROLE: ${{ inputs.role }}
+          FACTORY_CONTAINER: golang:1.27.4@sha256:5f1b98fa02fe396ebce2a0227a0e08309e11792915b9dd2e1f71053d7e7e6666
+        run: python3 factory/workflow.py verify "$FACTORY_ROLE" "$RUNNER_TEMP/factory" --source source
+      - id: changed
+        if: steps.verify.outcome == 'success'
+        run: |
+          if [ "$(cat "$RUNNER_TEMP/factory/verified.json")" != '[]' ]; then
+            echo 'value=true' >> "$GITHUB_OUTPUT"
+          fi
+      - name: Save verified paths
+        if: steps.changed.outputs.value == 'true' || (inputs.role == 'issue' || inputs.role == 'docs') && steps.verify.outcome == 'success'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: verified-${{ inputs.role }}
+          path: ${{ runner.temp }}/factory/verified.json
+          if-no-files-found: error
+          overwrite: true
+      - name: Save proposed QA tests
+        if: inputs.role == 'qa' && (steps.changed.outputs.value == 'true' || steps.verify.outcome == 'failure')
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: qa-patch
+          path: ${{ runner.temp }}/factory/qa.patch
+          if-no-files-found: warn
+          overwrite: true
+
+  feedback:
+    if: needs.agent.outputs.eligible == 'true' && inputs.role != 'docs'
+    needs: [agent, verify]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
+        with:
+          name: agent-${{ inputs.role }}
+          path: ${{ runner.temp }}/factory
+      - name: Publish validated feedback
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FACTORY_ROLE: ${{ inputs.role }}
+          FACTORY_CHECKS: ${{ needs.verify.outputs.checks }}
+        run: python3 factory/workflow.py publish "$FACTORY_ROLE" "$RUNNER_TEMP/factory"
+
+  changes:
+    if: >-
+      needs.agent.outputs.eligible == 'true' &&
+      (inputs.role == 'issue' || inputs.role == 'docs') &&
+      needs.verify.outputs.checks == 'success'
+    needs: [agent, verify]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
+        with:
+          name: agent-${{ inputs.role }}
+          path: ${{ runner.temp }}/factory
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
+        with:
+          name: verified-${{ inputs.role }}
+          path: ${{ runner.temp }}/factory
+      - name: Decide whether a draft is needed
+        id: draft
+        env:
+          FACTORY_ROLE: ${{ inputs.role }}
+        run: python3 factory/workflow.py draft "$FACTORY_ROLE" "$RUNNER_TEMP/factory"
+      - uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2
+        if: steps.draft.outputs.needed == 'true'
+        id: app
+        with:
+          app-id: ${{ vars.FACTORY_APP_ID }}
+          private-key: ${{ secrets.app-key }}
+          permission-contents: write
+          permission-pull-requests: write
+          permission-issues: read
+      - name: Open or update the draft PR
+        if: steps.draft.outputs.needed == 'true'
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          FACTORY_ROLE: ${{ inputs.role }}
+          FACTORY_CHECKS: ${{ needs.verify.outputs.checks }}
+          FACTORY_PUBLISH_MODE: changes
+        run: python3 factory/workflow.py publish "$FACTORY_ROLE" "$RUNNER_TEMP/factory"

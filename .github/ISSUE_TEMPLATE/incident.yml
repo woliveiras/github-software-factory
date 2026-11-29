@@ -1,0 +1,16 @@
+name: Laboratory incident
+description: Record a smoke-test failure with reproducible evidence.
+body:
+  - type: input
+    id: run
+    attributes:
+      label: Workflow run
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Expected and observed behavior
+      description: Include the route, status codes, and any reproduction steps.
+    validations:
+      required: true

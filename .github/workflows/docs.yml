@@ -1,0 +1,26 @@
+name: Documentation
+on:
+  push:
+    paths:
+      - 'cmd/todo/**'
+      - 'internal/todo/**'
+permissions:
+  actions: read
+  contents: read
+  issues: write
+  pull-requests: read
+concurrency:
+  group: factory-documentation-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  factory:
+    if: >-
+      vars.FACTORY_ENABLED == 'true' &&
+      github.ref_name == github.event.repository.default_branch &&
+      !github.event.deleted
+    uses: ./.github/workflows/agent.yml
+    with:
+      role: docs
+    secrets:
+      model-key: ${{ secrets.OPENAI_API_KEY }}
+      app-key: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}

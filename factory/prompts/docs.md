@@ -1,0 +1,1 @@
+Compare the public HTTP behavior in the merged Go handlers and tests with docs/api.md. Return a complete replacement for docs/api.md when an endpoint, parameter, response, or example needs updating. Use working curl examples. Leave files empty when the contract is already documented. Give a short description of the evidence for the change and leave findings empty.
