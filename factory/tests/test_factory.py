@@ -149,7 +149,7 @@ class FactoryTest(unittest.TestCase):
     def test_generated_tests_distinguish_the_regression(self):
         for broken in (False, True):
             with self.subTest(broken=broken), tempfile.TemporaryDirectory() as temp:
-                source = copy_source(Path(temp) / "source")
+                source = copy_source(Path(temp) / "source", regression_fixture=True)
                 (source / HANDLER).write_text(candidate(broken))
                 output = Path(temp) / "results"
                 if broken:
@@ -163,7 +163,7 @@ class FactoryTest(unittest.TestCase):
 
     def test_issue_and_docs_output(self):
         with tempfile.TemporaryDirectory() as temp:
-            source = copy_source(Path(temp) / "source")
+            source = copy_source(Path(temp) / "source", regression_fixture=True)
             verify("issue", fake("issue"), source, Path(temp) / "issue")
             verify("docs", fake("docs"), source, Path(temp) / "docs")
             docs = (source / "docs/api.md").read_text()
