@@ -6,6 +6,7 @@ import subprocess
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+REGRESSION_SOURCE = Path(__file__).resolve().parent / "testdata" / "todo"
 HANDLER = "internal/todo/handler.go"
 QA = "internal/todo/factory_filter_test.go"
 FIX = """func (s *store) list(w http.ResponseWriter, r *http.Request) {
@@ -79,7 +80,7 @@ func TestFactoryFilter(t *testing.T) {
 
 
 def candidate(broken=False):
-    original = (ROOT / HANDLER).read_text()
+    original = (REGRESSION_SOURCE / HANDLER).read_text()
     start = original.index("func (s *store) list(")
     end = original.index("func getID(", start)
     implementation = FIX
@@ -92,12 +93,15 @@ def candidate(broken=False):
     return fixture
 
 
-def copy_source(destination):
+def copy_source(destination, *, regression_fixture=False):
     destination = Path(destination)
     destination.mkdir(parents=True, exist_ok=True)
-    for name in ("cmd", "internal", "docs"):
-        shutil.copytree(ROOT / name, destination / name)
-    shutil.copyfile(ROOT / "go.mod", destination / "go.mod")
+    if regression_fixture:
+        shutil.copytree(REGRESSION_SOURCE, destination, dirs_exist_ok=True)
+    else:
+        for name in ("cmd", "internal", "docs"):
+            shutil.copytree(ROOT / name, destination / name)
+        shutil.copyfile(ROOT / "go.mod", destination / "go.mod")
     subprocess.run(["git", "init", "-q", destination], check=True)
     subprocess.run(["git", "add", "."], cwd=destination, check=True)
     subprocess.run(["git", "-c", "user.name=Factory fixture", "-c", "user.email=fixture@example.invalid",
@@ -106,7 +110,7 @@ def copy_source(destination):
 
 
 def diff(broken=False, include_tests=False):
-    original = (ROOT / HANDLER).read_text()
+    original = (REGRESSION_SOURCE / HANDLER).read_text()
     changes = list(difflib.unified_diff(original.splitlines(keepends=True),
                                         candidate(broken).splitlines(keepends=True),
                                         fromfile=f"a/{HANDLER}", tofile=f"b/{HANDLER}"))
