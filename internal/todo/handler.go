@@ -59,26 +59,44 @@ func (s *store) create(w http.ResponseWriter, r *http.Request) {
 
 func (s *store) list(w http.ResponseWriter, r *http.Request) {
 	var filter, completed bool
+	var limit int
 	for param := range strings.SplitSeq(r.URL.RawQuery, "&") {
 		key, value, _ := strings.Cut(param, "=")
 		key, err := url.QueryUnescape(key)
-		if err != nil || key != "completed" {
+		if err != nil || (key != "completed" && key != "limit") {
 			continue
 		}
 		value, err = url.QueryUnescape(value)
-		if filter || err != nil || (value != "true" && value != "false") {
-			fail(w, http.StatusBadRequest, "completed must be supplied once as true or false")
-			return
+		switch key {
+		case "completed":
+			if filter || err != nil || (value != "true" && value != "false") {
+				fail(w, http.StatusBadRequest, "completed must be supplied once as true or false")
+				return
+			}
+			filter = true
+			completed = value == "true"
+		case "limit":
+			count, parseErr := strconv.ParseUint(value, 10, 8)
+			if limit != 0 || err != nil || parseErr != nil || count < 1 || count > 100 {
+				fail(w, http.StatusBadRequest, "limit must be supplied once as a decimal integer from 1 to 100")
+				return
+			}
+			limit = int(count)
 		}
-		filter = true
-		completed = value == "true"
 	}
 
 	s.mu.Lock()
-	items := make([]Todo, 0, len(s.todos))
+	capacity := len(s.todos)
+	if limit != 0 {
+		capacity = min(capacity, limit)
+	}
+	items := make([]Todo, 0, capacity)
 	for id := uint64(1); id <= s.nextID; id++ {
 		if item, ok := s.todos[id]; ok && (!filter || item.Completed == completed) {
 			items = append(items, item)
+			if len(items) == limit {
+				break
+			}
 		}
 	}
 	s.mu.Unlock()

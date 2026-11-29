@@ -63,6 +63,10 @@ func TestListByCompletion(t *testing.T) {
 		{"unfiltered", "/todos", []Todo{first, second, third}},
 		{"completed", "/todos?completed=true", []Todo{second}},
 		{"pending", "/todos?completed=false", []Todo{first, third}},
+		{"limited in ID order", "/todos?limit=2", []Todo{first, second}},
+		{"completed before limit", "/todos?limit=1&completed=true", []Todo{second}},
+		{"pending before limit", "/todos?completed=false&limit=2", []Todo{first, third}},
+		{"maximum limit", "/todos?limit=100", []Todo{first, second, third}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			response := request(t, handler, "GET", tc.path, "", 200)
@@ -84,6 +88,19 @@ func TestListByCompletion(t *testing.T) {
 		"completed=yes",
 		"completed=1",
 		"completed=%zz",
+		"limit=",
+		"limit",
+		"limit=1&limit=1",
+		"limit=1&%6Cimit=2",
+		"limit=%zz",
+		"limit=abc",
+		"limit=1.5",
+		"limit=%2B1",
+		"limit=-1",
+		"limit=%201",
+		"limit=0",
+		"limit=101",
+		"limit=999999999999999999999",
 	} {
 		t.Run(query, func(t *testing.T) {
 			response := request(t, handler, "GET", "/todos?"+query, "", 400)
@@ -98,6 +115,15 @@ func TestListByCompletion(t *testing.T) {
 				t.Fatalf("expected a JSON error message, got %s", response.Body)
 			}
 		})
+	}
+}
+
+func TestListWithLimitAndNoMatches(t *testing.T) {
+	handler := NewHandler()
+	request(t, handler, "POST", "/todos", `{"title":"Pending"}`, 201)
+	response := request(t, handler, "GET", "/todos?completed=true&limit=1", "", 200)
+	if strings.TrimSpace(response.Body.String()) != "[]" {
+		t.Fatalf("expected an empty JSON array, got %s", response.Body)
 	}
 }
 
