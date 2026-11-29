@@ -39,6 +39,7 @@ def main():
     repo = ROOT.parent
     task = (repo / "examples/completed-filter.md").read_text()
     base = copy_source(results / "baseline")
+    review_base = copy_source(results / "review-baseline", regression_fixture=True)
     smoke_file = results / "smoke.json"
     smoke = subprocess.run(["python3", "factory/smoke.py", str(smoke_file)], cwd=repo,
                            env={**os.environ, "SIMULATE": "true"})
@@ -47,10 +48,10 @@ def main():
     with ThreadPoolExecutor(max_workers=3) as pool:
         jobs = {
             "review-correct": pool.submit(run_agent, "review", "review-correct",
-                                          {"task": task, "diff": diff(include_tests=True)}, base, results),
+                                          {"task": task, "diff": diff(include_tests=True)}, review_base, results),
             "review-regression": pool.submit(run_agent, "review", "review-regression",
-                                             {"task": task, "diff": diff(broken=True)}, base, results),
-            "qa": pool.submit(run_agent, "qa", "qa", {"task": task, "diff": diff(broken=True)}, base, results),
+                                             {"task": task, "diff": diff(broken=True)}, review_base, results),
+            "qa": pool.submit(run_agent, "qa", "qa", {"task": task, "diff": diff(broken=True)}, review_base, results),
             "incident": pool.submit(run_agent, "incident", "incident",
                                     {"report": smoke_report(smoke_file)}, base, results),
         }
@@ -72,7 +73,7 @@ def main():
             if name == "qa" and output["files"]:
                 for broken in (False, True):
                     label = "regression" if broken else "correct"
-                    source = copy_source(results / f"qa-{label}")
+                    source = copy_source(results / f"qa-{label}", regression_fixture=True)
                     (source / HANDLER).write_text(candidate(broken))
                     try:
                         verify("qa", output, source, destination / label)

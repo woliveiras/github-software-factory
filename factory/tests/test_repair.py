@@ -140,7 +140,7 @@ class RepairTest(unittest.TestCase):
             validate("repair", result("Skip the test.", [("internal/todo/handler_test.go", "package todo")]))
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            source = copy_source(root / "source")
+            source = copy_source(root / "source", regression_fixture=True)
             proposal = result("New file.", [("internal/todo/new.go", "package todo")])
             with self.assertRaisesRegex(ValueError, "existing"):
                 verify("repair", proposal, source, root / "output")
