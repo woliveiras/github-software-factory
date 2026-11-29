@@ -15,11 +15,33 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
-      - name: Verify API and factory
+      - name: Verify Go application
+        id: go-checks
+        shell: bash
         run: |
-          test -z "$(gofmt -l cmd internal)"
-          go vet ./...
-          go test -race ./...
-          python3 -m unittest discover -s factory/tests -v
+          set +e
+          (
+            set -e
+            unformatted=$(gofmt -l cmd internal)
+            if [ -n "$unformatted" ]; then
+              printf 'Files needing gofmt:\n%s\n' "$unformatted"
+              exit 1
+            fi
+            go vet ./...
+            go test -race ./...
+          ) > "$RUNNER_TEMP/go-checks.log" 2>&1
+          result=$?
+          cat "$RUNNER_TEMP/go-checks.log"
+          exit "$result"
+      - name: Save failed Go checks
+        if: failure() && steps.go-checks.outcome == 'failure' && github.event_name == 'pull_request'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: go-check-failure
+          path: ${{ runner.temp }}/go-checks.log
+          if-no-files-found: error
+          overwrite: true
+      - name: Test the factory
+        run: python3 -m unittest discover -s factory/tests -v
       - name: Lint workflows
         run: go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.11

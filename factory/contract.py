@@ -4,7 +4,7 @@ import json
 import re
 from pathlib import Path
 
-ROLES = ("issue", "review", "qa", "incident", "docs")
+ROLES = ("issue", "review", "qa", "incident", "docs", "repair")
 MAX_OUTPUT = 200_000
 GO_PATH = re.compile(r"(?:cmd/todo|internal/todo)/[a-zA-Z0-9_]+\.go")
 QA_PATH = re.compile(r"internal/todo/factory_[a-zA-Z0-9_]+_test\.go")
@@ -17,7 +17,9 @@ def sha(value):
 
 
 def authorized_path(role, path):
-    if role == "issue":
+    if role in ("issue", "repair"):
+        if role == "repair" and path.endswith("_test.go"):
+            return False
         return GO_PATH.fullmatch(path) is not None
     if role == "qa":
         return QA_PATH.fullmatch(path) is not None

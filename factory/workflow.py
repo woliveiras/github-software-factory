@@ -12,6 +12,7 @@ from pathlib import Path
 from contract import ROLES, apply_files, read_result, sha
 from github import GitHub
 from prompt import render
+from repair import MARKER, has_maintainer_approval, is_current_pull, prepare_repair
 
 
 def load(path):
@@ -54,6 +55,11 @@ def prepare(role, event, api, report=None):
     repository = event["repository"]
     default = repository["default_branch"]
     bot = os.environ.get("FACTORY_BOT_LOGIN", "")
+    if role == "repair":
+        repair = prepare_repair(event, api, bot)
+        if repair:
+            repair["task"] = issue_data(api.repo(f"issues/{repair.pop('issue_number')}"))
+        return repair
     context = {"role": role, "default": default}
     if role == "issue":
         actor = event["sender"]["login"]
@@ -156,7 +162,9 @@ def upsert_comment(api, number, marker, body):
 
 def publish_feedback(role, api, context, result, checks, run_url):
     number = context.get("number")
-    body = f"## {dict(review='Code Review', qa='QA', issue='Issue to Code', incident='Incident Response')[role]}\n\n"
+    labels = {"review": "Code Review", "qa": "QA", "issue": "Issue to Code",
+              "incident": "Incident Response", "repair": "Automatic PR repair"}
+    body = f"## {labels[role]}\n\n"
     body += plain(result["summary"]) + f"\n\n[Workflow run]({run_url})"
     if role in ("review", "qa"):
         current = api.repo(f"pulls/{number}")
@@ -171,6 +179,16 @@ def publish_feedback(role, api, context, result, checks, run_url):
         if role == "qa" and result["files"]:
             body += f"\n\nGenerated-test verification: **{checks}**. Download the `qa-patch` artifact from the workflow run."
         upsert_comment(api, number, f"\n\n<!-- factory:{role}:{source} -->", body)
+    elif role == "repair":
+        require_repair_head(api, context)
+        body += f"\n\nAttempted commit `{context['source']}`. [Triggering run]({context['upstream_url']})"
+        if not result["files"]:
+            body += "\n\nNo patch was proposed. A maintainer can continue on this PR."
+        elif checks == "success":
+            body += "\n\nCandidate checks passed. See the repair workflow for the commit result."
+        else:
+            body += "\n\nCandidate checks failed. A maintainer can continue on this PR."
+        upsert_comment(api, number, MARKER, body)
     elif role == "issue":
         upsert_comment(api, number, "\n\n<!-- factory:issue-feedback -->", body)
     else:
@@ -184,12 +202,23 @@ def publish_feedback(role, api, context, result, checks, run_url):
         api.repo("issues", method="POST", data={"title": f"Laboratory smoke failure ({number})", "body": body + marker})
 
 
+def require_repair_head(api, context):
+    pull = api.repo(f"pulls/{context['number']}")
+    if not is_current_pull(
+        pull, context["repository"], context["default"], context["bot"], context["branch"], context["source"],
+    ) or not has_maintainer_approval(api, context["number"]):
+        raise RuntimeError("The pull request is no longer eligible for automatic repair")
+    return pull
+
+
 def draft_needed(context, result, approved_files):
     paths = {file["path"] for file in result["files"]}
     if not isinstance(approved_files, list) or any(
         not isinstance(path, str) or path not in paths for path in approved_files
     ):
         raise ValueError("Verified paths must match the agent result")
+    if context["role"] == "repair":
+        return result["status"] == "ok" and bool(approved_files)
     return result["status"] == "ok" and bool(approved_files or (
         context["existing"] and not context["has_pull"] and context["source"] != context["base"]
     ))
@@ -211,14 +240,15 @@ def publish_changes(api, context, result, checks, run_url, approved_files):
     expected = source if context["existing"] else None
     if api.ref(branch) != expected:
         raise RuntimeError("The factory branch moved. Rerun the workflow before publishing.")
-    pull = api.pull(branch, default)
+    pull = require_repair_head(api, context) if role == "repair" else api.pull(branch, default)
     if pull and pull["state"] != "open":
         raise RuntimeError("The factory pull request has been closed")
     if expected is None:
         api.repo("git/refs", method="POST", data={"ref": f"refs/heads/{branch}", "sha": source})
     files = [item for item in result["files"] if item["path"] in approved_files]
     if files:
-        api.commit_files(branch, source, files, f"Factory: propose {role} changes")
+        message = f"Factory: repair PR #{context['number']}" if role == "repair" else f"Factory: propose {role} changes"
+        api.commit_files(branch, source, files, message)
     if pull:
         print(pull["html_url"])
         return
@@ -239,12 +269,14 @@ def verify(role, output, source, directory):
     destination.mkdir(parents=True, exist_ok=True)
     if role == "qa" and any((root / item["path"]).exists() for item in output["files"]):
         raise ValueError("QA must propose new test files")
+    if role == "repair" and any(not (root / item["path"]).is_file() for item in output["files"]):
+        raise ValueError("Repair may only change existing implementation files")
     changed = apply_files(role, output, root)
     if role == "qa" and changed:
         subprocess.run(["git", "add", "--intent-to-add", "--", *changed], cwd=root, check=True)
         with (destination / "qa.patch").open("wb") as patch:
             subprocess.run(["git", "diff", "--", *changed], cwd=root, stdout=patch, check=True)
-    needs_tests = role == "issue" and output["status"] == "ok" or role == "qa" and changed
+    needs_tests = role == "issue" and output["status"] == "ok" or role in ("qa", "repair") and changed
     if needs_tests:
         container = os.environ.get("FACTORY_CONTAINER")
         runner = [
@@ -297,7 +329,7 @@ def main():
     api = GitHub(os.environ["GITHUB_REPOSITORY"])
     run_url = f"{os.environ['GITHUB_SERVER_URL']}/{api.repository}/actions/runs/{os.environ['GITHUB_RUN_ID']}"
     checks = os.environ["FACTORY_CHECKS"]
-    if role in ("issue", "docs") and os.environ.get("FACTORY_PUBLISH_MODE") == "changes":
+    if role in ("issue", "docs", "repair") and os.environ.get("FACTORY_PUBLISH_MODE") == "changes":
         approved_files = load(directory / "verified.json")
         publish_changes(api, context, result, checks, run_url, approved_files)
     elif role != "docs" and (role != "issue" or result["status"] == "needs_input"):

@@ -1,0 +1,30 @@
+name: Repair PR
+on:
+  workflow_run:
+    workflows: [CI, Review and QA]
+    types: [completed]
+permissions:
+  actions: read
+  contents: read
+  issues: write
+  pull-requests: write
+concurrency:
+  group: factory-repair-${{ github.event.workflow_run.head_branch }}
+  cancel-in-progress: false
+jobs:
+  factory:
+    if: >-
+      vars.FACTORY_ENABLED == 'true' &&
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      startsWith(github.event.workflow_run.head_branch, 'factory/issue-') &&
+      ((github.event.workflow_run.path == '.github/workflows/ci.yml' &&
+      contains(fromJSON('["failure", "success"]'), github.event.workflow_run.conclusion)) ||
+      (github.event.workflow_run.path == '.github/workflows/pr.yml' &&
+      github.event.workflow_run.conclusion == 'success'))
+    uses: ./.github/workflows/agent.yml
+    with:
+      role: repair
+    secrets:
+      model-key: ${{ secrets.OPENAI_API_KEY }}
+      app-key: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}
