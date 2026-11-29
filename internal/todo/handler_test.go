@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -42,6 +43,62 @@ func TestLifecycle(t *testing.T) {
 	request(t, handler, "DELETE", "/todos/1", "", 204)
 	request(t, handler, "GET", "/todos/1", "", 404)
 	request(t, handler, "DELETE", "/todos/1", "", 404)
+}
+
+func TestListByCompletion(t *testing.T) {
+	handler := NewHandler()
+	request(t, handler, "POST", "/todos", `{"title":"First"}`, 201)
+	request(t, handler, "POST", "/todos", `{"title":"Second"}`, 201)
+	request(t, handler, "POST", "/todos", `{"title":"Third"}`, 201)
+	request(t, handler, "PATCH", "/todos/2", `{"completed":true}`, 200)
+	first := Todo{ID: 1, Title: "First"}
+	second := Todo{ID: 2, Title: "Second", Completed: true}
+	third := Todo{ID: 3, Title: "Third"}
+
+	for _, tc := range []struct {
+		name string
+		path string
+		want []Todo
+	}{
+		{"unfiltered", "/todos", []Todo{first, second, third}},
+		{"completed", "/todos?completed=true", []Todo{second}},
+		{"pending", "/todos?completed=false", []Todo{first, third}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			response := request(t, handler, "GET", tc.path, "", 200)
+			var items []Todo
+			if err := json.Unmarshal(response.Body.Bytes(), &items); err != nil {
+				t.Fatal(err)
+			}
+			if !slices.Equal(items, tc.want) {
+				t.Fatalf("got %+v, want %+v", items, tc.want)
+			}
+		})
+	}
+
+	for _, query := range []string{
+		"completed=",
+		"completed",
+		"completed=true&completed=true",
+		"completed=true&completed=false",
+		"completed=yes",
+		"completed=1",
+		"completed=%zz",
+	} {
+		t.Run(query, func(t *testing.T) {
+			response := request(t, handler, "GET", "/todos?"+query, "", 400)
+			if got := response.Header().Get("Content-Type"); got != "application/json" {
+				t.Fatalf("unexpected Content-Type: %q", got)
+			}
+			var body map[string]string
+			if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil {
+				t.Fatal(err)
+			}
+			if body["error"] == "" {
+				t.Fatalf("expected a JSON error message, got %s", response.Body)
+			}
+		})
+	}
 }
 
 func TestInvalidInput(t *testing.T) {
