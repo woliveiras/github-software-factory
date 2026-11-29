@@ -8,7 +8,18 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"unicode/utf8"
 )
+
+const maxTitleCodePoints = 120
+
+func validateTitleLength(w http.ResponseWriter, title string) bool {
+	if utf8.RuneCountInString(title) > maxTitleCodePoints {
+		fail(w, http.StatusBadRequest, "title must be at most 120 Unicode code points")
+		return false
+	}
+	return true
+}
 
 type Todo struct {
 	ID        uint64 `json:"id"`
@@ -46,6 +57,9 @@ func (s *store) create(w http.ResponseWriter, r *http.Request) {
 	title := strings.TrimSpace(input.Title)
 	if title == "" {
 		fail(w, http.StatusBadRequest, "title is required")
+		return
+	}
+	if !validateTitleLength(w, title) {
 		return
 	}
 	s.mu.Lock()
@@ -129,6 +143,9 @@ func (s *store) update(w http.ResponseWriter, r *http.Request) {
 		*input.Title = strings.TrimSpace(*input.Title)
 		if *input.Title == "" {
 			fail(w, http.StatusBadRequest, "title cannot be empty")
+			return
+		}
+		if !validateTitleLength(w, *input.Title) {
 			return
 		}
 	}
