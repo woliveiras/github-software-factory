@@ -86,7 +86,10 @@ def candidate(broken=False):
     if broken:
         implementation = implementation.replace("filter == nil || item.Completed == *filter",
                                                     "filter == nil || !*filter || item.Completed")
-    return (original[:start] + implementation + original[end:]).replace('	"net/http"\n', '	"net/http"\n	"net/url"\n')
+    fixture = original[:start] + implementation + original[end:]
+    if '\t"net/url"\n' not in fixture:
+        fixture = fixture.replace('\t"net/http"\n', '\t"net/http"\n\t"net/url"\n', 1)
+    return fixture
 
 
 def copy_source(destination):

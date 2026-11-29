@@ -22,7 +22,8 @@ class GitHub:
             text=True, capture_output=True,
         )
         if result.returncode:
-            raise RuntimeError(result.stderr.strip() or "GitHub API request failed")
+            detail = result.stderr.strip() or "GitHub API request failed"
+            raise RuntimeError(f"{method} {endpoint}: {detail}")
         if result.stdout:
             return result.stdout if accept == "application/vnd.github.diff" else json.loads(result.stdout)
         return None

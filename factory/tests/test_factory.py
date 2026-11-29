@@ -37,6 +37,8 @@ class FakeGitHub:
     def repo(self, endpoint, method="GET", data=None, **kwargs):
         if endpoint == "collaborators/maintainer/permission":
             return {"permission": "write"}
+        if endpoint == "collaborators/contributor/permission":
+            return {"permission": "read"}
         if endpoint == "issues/1":
             return ISSUE
         if endpoint == f"commits/{HEAD}":
@@ -92,6 +94,28 @@ class FactoryTest(unittest.TestCase):
             publish_changes(api, next_context, proposal, "success", RUN, [])
             self.assertEqual(api.commits, 1)
             self.assertTrue(api.pr["draft"])
+
+    def test_review_rechecks_app_pr_after_maintainer_update(self):
+        api = FakeGitHub()
+        bot = "factory[bot]"
+        event = {"repository": REPO, "sender": {"login": "contributor"}, "pull_request": {
+            "number": 2, "user": {"login": bot},
+            "head": {"repo": REPO, "ref": "factory/issue-1", "sha": HEAD},
+            "base": {"ref": "main", "sha": BASE},
+        }}
+        with patch.dict(os.environ, {"FACTORY_BOT_LOGIN": bot}):
+            self.assertIsNone(prepare("review", event, api))
+            event["sender"]["login"] = "maintainer"
+            with patch.object(api, "pages", return_value=iter([{"filename": HANDLER}])):
+                original = api.repo
+
+                def read(endpoint, **kwargs):
+                    if kwargs.get("accept") == "application/vnd.github.diff":
+                        return "fixture diff"
+                    return original(endpoint, **kwargs)
+
+                with patch.object(api, "repo", side_effect=read):
+                    self.assertEqual(prepare("review", event, api)["source"], HEAD)
 
     def test_review_feedback_and_stale_head(self):
         api = FakeGitHub()

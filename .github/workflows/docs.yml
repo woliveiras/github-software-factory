@@ -8,7 +8,7 @@ permissions:
   actions: read
   contents: read
   issues: write
-  pull-requests: read
+  pull-requests: write
 concurrency:
   group: factory-documentation-${{ github.ref }}
   cancel-in-progress: true

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"sync"
@@ -56,11 +57,27 @@ func (s *store) create(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, item)
 }
 
-func (s *store) list(w http.ResponseWriter, _ *http.Request) {
+func (s *store) list(w http.ResponseWriter, r *http.Request) {
+	var filter, completed bool
+	for param := range strings.SplitSeq(r.URL.RawQuery, "&") {
+		key, value, _ := strings.Cut(param, "=")
+		key, err := url.QueryUnescape(key)
+		if err != nil || key != "completed" {
+			continue
+		}
+		value, err = url.QueryUnescape(value)
+		if filter || err != nil || (value != "true" && value != "false") {
+			fail(w, http.StatusBadRequest, "completed must be supplied once as true or false")
+			return
+		}
+		filter = true
+		completed = value == "true"
+	}
+
 	s.mu.Lock()
 	items := make([]Todo, 0, len(s.todos))
 	for id := uint64(1); id <= s.nextID; id++ {
-		if item, ok := s.todos[id]; ok {
+		if item, ok := s.todos[id]; ok && (!filter || item.Completed == completed) {
 			items = append(items, item)
 		}
 	}
